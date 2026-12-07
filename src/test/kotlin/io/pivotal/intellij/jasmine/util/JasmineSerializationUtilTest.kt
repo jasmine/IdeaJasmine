@@ -5,6 +5,7 @@ import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
 import com.intellij.openapi.util.JDOMUtil
 import com.intellij.testFramework.LightPlatformTestCase
 import io.pivotal.intellij.jasmine.JasmineRunSettings
+import io.pivotal.intellij.jasmine.JasmineRunner
 import io.pivotal.intellij.jasmine.scope.JasmineScope
 import org.jdom.Element
 import org.jdom.output.XMLOutputter
@@ -143,6 +144,32 @@ class JasmineSerializationUtilTest : LightPlatformTestCase() {
         )
 
         assertEquals(expectedSettings, actualSettings)
+    }
+
+    fun `test saves and reads browser runner`() {
+        val runSettings = emptyRunSettings.copy(runner = JasmineRunner.BROWSER)
+
+        JasmineSerializationUtil.writeXml(actualElement, runSettings)
+
+        assertEquals(JDOMUtil.load("""
+            <configuration>
+                <runner value='BROWSER' />
+                <scope value='ALL' />
+                <envs />
+            </configuration>
+        """), actualElement)
+        assertEquals(runSettings, JasmineSerializationUtil.readXml(actualElement))
+    }
+
+    fun `test reads unknown runner as node runner`() {
+        val configElement = JDOMUtil.load("""
+            <configuration>
+                <runner value='SOMETHING_ELSE' />
+                <scope value='ALL' />
+            </configuration>
+        """)
+
+        assertEquals(JasmineRunner.NODE, JasmineSerializationUtil.readXml(configElement).runner)
     }
 
     fun `test read handles missing properties`() {

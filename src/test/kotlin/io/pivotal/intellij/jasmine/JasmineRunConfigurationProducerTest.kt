@@ -1,5 +1,6 @@
 package io.pivotal.intellij.jasmine
 
+import com.intellij.execution.RunManager
 import com.intellij.execution.actions.ConfigurationContext
 import com.intellij.execution.actions.RunConfigurationProducer
 import com.intellij.execution.configurations.ConfigurationFactory
@@ -83,6 +84,49 @@ class JasmineRunConfigurationProducerTest : BasePlatformTestCase() {
         assertEquals(listOf("app", "suite", "test"), runSettings.testNames)
     }
 
+
+    fun `test keeps node runner for a project set up for jasmine`() {
+        myFixture.copyDirectoryToProject("test-project", "")
+
+        val config = setupRunConfiguration(myFixture.configureByFile("spec/App.spec.js"))!!
+
+        assertEquals(JasmineRunner.NODE, config.jasmineRunSettings.runner)
+    }
+
+    fun `test picks browser runner for a spec in a project set up for jasmine-browser-runner`() {
+        myFixture.copyDirectoryToProject("test-project-browser", "")
+
+        val config = setupRunConfiguration(myFixture.configureByFile("spec/App.spec.js"))!!
+
+        val runSettings = config.jasmineRunSettings
+        assertEquals(JasmineRunner.BROWSER, runSettings.runner)
+        assertEquals(JasmineScope.SPEC_FILE, runSettings.scope)
+        assertEquals("/src/spec/App.spec.js", runSettings.specFile)
+    }
+
+    fun `test creates all scope browser configuration from jasmine-browser config module`() {
+        myFixture.copyDirectoryToProject("test-project-browser", "")
+
+        val config = setupRunConfiguration(myFixture.configureByFile("spec/support/jasmine-browser.mjs"))!!
+
+        val runSettings = config.jasmineRunSettings
+        assertEquals(JasmineRunner.BROWSER, runSettings.runner)
+        assertEquals(JasmineScope.ALL, runSettings.scope)
+        assertEquals("/src/spec/support/jasmine-browser.mjs", runSettings.jasmineConfigFile)
+    }
+
+    fun `test keeps the runner chosen in the template`() {
+        myFixture.copyDirectoryToProject("test-project", "")
+        val template = RunManager.getInstance(project).getConfigurationTemplate(configFactory).configuration as JasmineRunConfiguration
+        template.jasmineRunSettings = template.jasmineRunSettings.copy(runner = JasmineRunner.BROWSER)
+
+        try {
+            val config = setupRunConfiguration(myFixture.configureByFile("spec/App.spec.js"))!!
+            assertEquals(JasmineRunner.BROWSER, config.jasmineRunSettings.runner)
+        } finally {
+            template.jasmineRunSettings = template.jasmineRunSettings.copy(runner = JasmineRunner.NODE)
+        }
+    }
 
     fun `test existing configuration not compatible when context cannot setup configuration`() {
         myFixture.copyDirectoryToProject("test-project", "")

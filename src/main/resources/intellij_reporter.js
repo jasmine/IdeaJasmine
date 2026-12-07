@@ -68,7 +68,7 @@ if (module && require) {
 
   function logFailure(baseData, result) {
     // IntelliJ supports only 1
-    var failure = result.failedExpectations[0];
+    var failure = result.failedExpectations[0] || {message: 'Failed'};
     tcLog('testFailed', merge(baseData, {
       message: failure.message,
       details: failure.stack,
@@ -155,7 +155,8 @@ if (module && require) {
     };
 
     this.jasmineDone = function (runDetails) {
-      if (runDetails.overallStatus === 'failed') {
+      // Only top-level failures (afterAll, load errors): failing specs are already reported
+      if (runDetails.failedExpectations && runDetails.failedExpectations.length > 0) {
         this.logSuiteFailure(runDetails);
       }
 

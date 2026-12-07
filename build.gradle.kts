@@ -27,7 +27,10 @@ dependencies {
     intellijPlatform {
         webstorm("2025.1")
         bundledPlugins("JavaScript", "JavaScriptDebugger")
-        testFramework(TestFrameworkType.Platform)
+        // WebStorm 2025.1 is build 251.23774.424, for which JetBrains publishes no test framework or
+        // Java compiler artifacts: use the nearest published build of the same release
+        testFramework(TestFrameworkType.Platform, version = "251.23774.430")
+        javaCompiler("251.23774.430")
     }
 
     testImplementation("org.hamcrest:hamcrest:2.2")
