@@ -5,10 +5,12 @@ import com.intellij.javascript.nodejs.interpreter.NodeJsInterpreterRef
 import com.intellij.openapi.util.JDOMExternalizerUtil
 import com.intellij.openapi.util.io.FileUtil
 import io.pivotal.intellij.jasmine.JasmineRunSettings
+import io.pivotal.intellij.jasmine.JasmineRunner
 import io.pivotal.intellij.jasmine.scope.JasmineScope
 import org.jdom.Element
 
 object JasmineSerializationUtil {
+    private const val RUNNER = "runner"
     private const val NODE_INTERPRETER = "node-interpreter"
     private const val NODE_OPTIONS = "node-options"
     private const val WORKING_DIR = "working-dir"
@@ -21,6 +23,10 @@ object JasmineSerializationUtil {
     private const val TEST_NAME = "test-name"
 
     fun writeXml(element: Element, runSettings: JasmineRunSettings) {
+        // NODE is the default, so configurations saved by earlier versions keep their meaning
+        if (runSettings.runner != JasmineRunner.NODE) {
+            element.write(RUNNER, runSettings.runner.name)
+        }
         element.write(NODE_INTERPRETER, runSettings.nodeJs.referenceName)
         element.write(NODE_OPTIONS, runSettings.nodeOptions)
         element.writePath(WORKING_DIR, runSettings.workingDir)
@@ -53,6 +59,7 @@ object JasmineSerializationUtil {
 
     fun readXml(element: Element): JasmineRunSettings {
         return JasmineRunSettings(
+                runner = element.readRunner(),
                 nodeJs = NodeJsInterpreterRef.create(element.read(NODE_INTERPRETER)),
                 nodeOptions = element.read(NODE_OPTIONS),
                 workingDir = element.read(WORKING_DIR),
@@ -68,6 +75,11 @@ object JasmineSerializationUtil {
 
     private fun Element.read(tagName: String): String {
         return JDOMExternalizerUtil.readCustomField(this, tagName) ?: ""
+    }
+
+    private fun Element.readRunner(): JasmineRunner {
+        val name = this.read(RUNNER)
+        return JasmineRunner.entries.find { it.name == name } ?: JasmineRunner.NODE
     }
 
     private fun Element.readTestNames(): List<String> {

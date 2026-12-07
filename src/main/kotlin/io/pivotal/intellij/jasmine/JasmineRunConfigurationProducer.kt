@@ -67,10 +67,34 @@ class JasmineRunConfigurationProducer : JsTestRunConfigurationProducer<JasmineRu
     ): Pair<PsiElement, JasmineRunSettings>? {
         val elementFile = PsiUtilCore.getVirtualFile(element) ?: return null
 
-        return when (element) {
+        val result = when (element) {
             is PsiFileSystemItem -> createFileRunSettings(element, elementFile, templateRunSettings)
             else -> createSuiteOrTestRunSettings(element, elementFile, templateRunSettings)
+        } ?: return null
+
+        return Pair(result.first, withDetectedRunner(result.second, elementFile, element.project.basePath))
+    }
+
+    /**
+     * Picks the browser runner when the template still uses the default Node runner but the package only has
+     * jasmine-browser-runner set up, so that running a spec needs no configuration.
+     */
+    private fun withDetectedRunner(runSettings: JasmineRunSettings, elementFile: VirtualFile, projectBasePath: String?): JasmineRunSettings {
+        val packageRoot = JasmineUtil.findPackageRoot(elementFile)
+
+        val runner = JasmineRunner.forConfigFileName(elementFile.name)
+            ?: (if (runSettings.runner == JasmineRunner.NODE) packageRoot?.let { JasmineUtil.detectRunner(it) } else null)
+
+        if (runner != JasmineRunner.BROWSER) {
+            return runSettings
         }
+
+        // jasmine-browser-runner resolves its config and specDir against the working directory
+        val workingDir =
+            if (runSettings.workingDir.isBlank() && packageRoot != null && packageRoot.path != projectBasePath) packageRoot.path
+            else runSettings.workingDir
+
+        return runSettings.copy(runner = runner, workingDir = workingDir)
     }
 
     private fun createFileRunSettings(
@@ -80,7 +104,14 @@ class JasmineRunConfigurationProducer : JsTestRunConfigurationProducer<JasmineRu
     ): Pair<PsiElement, JasmineRunSettings>? {
 
         val runSettings =
-                if (element is JSFile && JasmineUtil.isJasmineTestFile(element)) {
+                if (element is JSFile && JasmineRunner.forConfigFileName(elementFile.name) != null &&
+                        JasmineUtil.isJasmineConfigFile(elementFile)) {
+                    // jasmine-browser.mjs / .js: run all specs with this config
+                    templateRunSettings.copy(
+                            scope = JasmineScope.ALL,
+                            jasmineConfigFile = elementFile.path
+                    )
+                } else if (element is JSFile && JasmineUtil.isJasmineTestFile(element)) {
                     // Preserve all template settings except for scope and specFile
                     templateRunSettings.copy(
                             scope = JasmineScope.SPEC_FILE,

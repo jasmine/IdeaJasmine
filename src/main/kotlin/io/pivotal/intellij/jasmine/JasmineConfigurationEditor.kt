@@ -20,7 +20,10 @@ import com.intellij.util.ui.*
 import io.pivotal.intellij.jasmine.scope.JasmineScope
 import io.pivotal.intellij.jasmine.scope.JasmineScopeView
 import io.pivotal.intellij.jasmine.util.JasmineUtil
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.psi.search.FilenameIndex
 import java.awt.BorderLayout
+import java.awt.CardLayout
 import java.awt.FlowLayout
 import java.awt.GridBagConstraints
 import javax.swing.*
@@ -32,7 +35,10 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
     private var nodeOptionsField: RawCommandLineEditor = RawCommandLineEditor()
     private var workingDirectoryField = createWorkingDirectoryField()
     private var envVars: EnvironmentVariablesTextFieldWithBrowseButton = EnvironmentVariablesTextFieldWithBrowseButton()
-    private var jasminePackageField: NodePackageField = NodePackageField(nodeJsInterpreterField, "jasmine")
+    private var runnerField = ComboBox(JasmineRunner.entries.toTypedArray())
+    // One package field per runner, each looking for that runner's npm package; only the selected one is shown
+    private var jasminePackageFields = JasmineRunner.entries.associateWith { NodePackageField(nodeJsInterpreterField, it.packageName) }
+    private var jasminePackagePanel = createJasminePackagePanel()
     private var jasmineExecutableField = createJasmineExecutableField()
     private var jasmineOptionsField = createJasmineOptionsField()
     private var jasmineConfigFileField = createJasmineConfigFileField()
@@ -52,7 +58,8 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
                 .addLabeledComponent("Node &options", nodeOptionsField)
                 .addLabeledComponent("&Working directory", workingDirectoryField)
                 .addLabeledComponent("&Environment variables", envVars)
-                .addLabeledComponent("&Jasmine package", jasminePackageField)
+                .addLabeledComponent("&Runner", runnerField)
+                .addLabeledComponent("&Jasmine package", jasminePackagePanel)
                 .addLabeledComponent("Jasmine executable", jasmineExecutableField)
                 .addLabeledComponent("Jasmine &config file", jasmineConfigFileField)
                 .addLabeledComponent("E&xtra Jasmine options", jasmineOptionsField)
@@ -61,6 +68,25 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
                 .addComponent(scopeViewPanel)
                 .panel
     }
+
+    private fun createJasminePackagePanel(): JPanel {
+        val panel = JPanel(CardLayout())
+        jasminePackageFields.forEach { (runner, field) -> panel.add(field, runner.name) }
+
+        runnerField.addActionListener {
+            val runner = selectedRunner()
+            (panel.layout as CardLayout).show(panel, runner.name)
+
+            // Follow the runner with the executable, unless the user set their own
+            if (JasmineRunner.isDefaultExecutable(jasmineExecutableField.text)) {
+                jasmineExecutableField.text = runner.defaultExecutable
+            }
+        }
+
+        return panel
+    }
+
+    private fun selectedRunner() = runnerField.selectedItem as? JasmineRunner ?: JasmineRunner.NODE
 
     private fun createWorkingDirectoryField(): TextFieldWithBrowseButton {
         val field = TextFieldWithBrowseButton()
@@ -126,8 +152,10 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
         val jsonFileType = JsonFileType.INSTANCE
 
         val files = FileTypeIndex.getFiles(jsonFileType, scope)
+        // jasmine-browser-runner configs are usually JavaScript modules
+        val browserConfigFiles = JasmineUtil.browserConfigFileNames.flatMap { FilenameIndex.getVirtualFilesByName(it, scope) }
 
-        return files.filter { JasmineUtil.isJasmineConfigFile(it) }
+        return (files + browserConfigFiles).filter { JasmineUtil.isJasmineConfigFile(it) }
     }
 
     private fun createScopeRadioButtonPanel(): JPanel {
@@ -186,6 +214,7 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
 
     override fun applyEditorTo(config: JasmineRunConfiguration) {
         config.jasmineRunSettings = config.jasmineRunSettings.copy(
+                runner = selectedRunner(),
                 nodeJs = nodeJsInterpreterField.interpreterRef,
                 nodeOptions = nodeOptionsField.text,
                 workingDir = workingDirectoryField.text,
@@ -199,7 +228,7 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
             getScopeView(key).applyTo(config.jasmineRunSettings)
         }
 
-        config.setJasminePackage(jasminePackageField.selected)
+        jasminePackageFields.forEach { (runner, field) -> config.setJasminePackage(runner, field.selected) }
     }
 
     override fun resetEditorFrom(config: JasmineRunConfiguration) {
@@ -208,8 +237,9 @@ class JasmineConfigurationEditor(private var project: Project) : SettingsEditor<
         nodeOptionsField.text = runSettings.nodeOptions
         workingDirectoryField.text = FileUtil.toSystemDependentName(runSettings.workingDir)
         envVars.data = runSettings.envData
-        jasminePackageField.selected = config.selectedJasminePackage()
-        jasmineExecutableField.text = runSettings.jasmineExecutable
+        jasminePackageFields.forEach { (runner, field) -> field.selected = config.jasminePackage(runner) }
+        runnerField.selectedItem = runSettings.runner
+        jasmineExecutableField.text = runSettings.effectiveExecutable()
         jasmineConfigFileField.text = runSettings.jasmineConfigFile
         jasmineOptionsField.text = runSettings.extraJasmineOptions
         setTestScope(runSettings.scope)

@@ -1,6 +1,8 @@
 package io.pivotal.intellij.jasmine
 
+import com.intellij.execution.ExecutionException
 import com.intellij.execution.Executor
+import com.intellij.execution.executors.DefaultDebugExecutor
 import com.intellij.execution.configurations.ConfigurationFactory
 import com.intellij.execution.configurations.LocatableConfigurationBase
 import com.intellij.execution.configurations.RuntimeConfigurationError
@@ -21,24 +23,33 @@ import kotlin.io.path.isRegularFile
 class JasmineRunConfiguration(project: Project, factory: ConfigurationFactory, name: String)
     : LocatableConfigurationBase<Any>(project, factory, name), NodeDebugRunConfiguration {
     var jasmineRunSettings = JasmineRunSettings()
-    private var _jasminePackage: NodePackage? = null
+    // One package per runner, so switching runners in the editor keeps each choice
+    private val packages = mutableMapOf<JasmineRunner, NodePackage>()
 
     override fun getConfigurationEditor() = JasmineConfigurationEditor(project)
 
-    override fun getState(executor: Executor, environment: ExecutionEnvironment) = JasmineRunProfileState(project, this, executor, environment)
-
-    fun selectedJasminePackage(): NodePackage {
-        if (_jasminePackage == null) {
-            val interpreter = NodeJsLocalInterpreter.tryCast(jasmineRunSettings.nodeJs.resolve(project))
-            val pkg = NodePackage.findPreferredPackage(project, "jasmine", interpreter)
-            _jasminePackage = pkg
-            return pkg
+    override fun getState(executor: Executor, environment: ExecutionEnvironment): JasmineRunProfileState {
+        if (jasmineRunSettings.runner == JasmineRunner.BROWSER && executor.id == DefaultDebugExecutor.EXECUTOR_ID) {
+            throw ExecutionException(
+                "Debugging is not supported with jasmine-browser-runner: the specs run in the browser, not in Node. " +
+                        "Run the tests instead, or start 'jasmine-browser-runner serve' and debug them in the browser."
+            )
         }
-        return _jasminePackage!!
+        return JasmineRunProfileState(project, this, executor, environment)
     }
 
-    fun setJasminePackage(nodePackage: NodePackage) {
-        _jasminePackage = nodePackage
+    /** The package of the selected runner: `jasmine` or `jasmine-browser-runner`. */
+    fun selectedJasminePackage(): NodePackage = jasminePackage(jasmineRunSettings.runner)
+
+    fun jasminePackage(runner: JasmineRunner): NodePackage = packages.getOrPut(runner) {
+        val interpreter = NodeJsLocalInterpreter.tryCast(jasmineRunSettings.nodeJs.resolve(project))
+        NodePackage.findPreferredPackage(project, runner.packageName, interpreter)
+    }
+
+    fun setJasminePackage(nodePackage: NodePackage) = setJasminePackage(jasmineRunSettings.runner, nodePackage)
+
+    fun setJasminePackage(runner: JasmineRunner, nodePackage: NodePackage) {
+        packages[runner] = nodePackage
     }
 
     override fun checkConfiguration() {
@@ -56,7 +67,7 @@ class JasmineRunConfiguration(project: Project, factory: ConfigurationFactory, n
             throw RuntimeConfigurationError("Unspecified ${scope.name.lowercase()} name")
         }
 
-        selectedJasminePackage().validateForRunConfiguration("jasmine")
+        selectedJasminePackage().validateForRunConfiguration(jasmineRunSettings.runner.packageName)
     }
 
     private fun JasmineScope.requiresSpecFile(): Boolean {
